@@ -15,6 +15,11 @@ entry. Search, deep links, detail panel and a print sheet included.
 4. In your repo settings, enable **Pages → Source: GitHub Actions**. The
    deploy workflow builds and publishes `dist/` — the site URL and base path
    are derived from the repo name automatically, no config edits needed.
+5. Also in your repo settings, under **Actions → General → Workflow
+   permissions**, enable **Allow GitHub Actions to create and approve pull
+   requests**. Without it, the radar issue workflow can push its branch but
+   cannot open the PR. This is a per-repository setting — it is not copied
+   when a repo is created from this template.
 
 `bun run test` checks numbering, layout and data. `bun run build` writes the
 static site to `dist/`.
