@@ -28,6 +28,8 @@ export interface Entry {
   change?: "up" | "down" | "new"
   /** First edition this entry appeared in. */
   since?: string
+  /** GitHub issue that last added/moved/updated this entry; clicking links to it. */
+  issue?: number
 }
 
 export interface RadarConfig {
@@ -108,6 +110,9 @@ export function validateRadar(config: RadarConfig): string[] {
     }
     if (entry.note !== undefined && entry.note.length > 220) {
       problems.push(`"${entry.name}" note is longer than 220 characters.`)
+    }
+    if (entry.issue !== undefined && (!Number.isInteger(entry.issue) || entry.issue < 1)) {
+      problems.push(`"${entry.name}" has an invalid issue number: ${entry.issue}`)
     }
   }
 

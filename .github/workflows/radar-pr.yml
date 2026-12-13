@@ -1,0 +1,113 @@
+name: Radar issue to PR
+
+# GitOps loop: issue (intent + rationale) -> this workflow reconciles a PR ->
+# human merges -> deploy.yml publishes main. Maintainer label gates automation.
+on:
+  issues:
+    types: [labeled, edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: radar-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: ${{ contains(github.event.issue.labels.*.name, 'radar-approved') }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          state=$(gh pr list --head "radar/$ISSUE_NUMBER" --state all --json state --jq '.[0].state // ""')
+          if [ "$state" = "MERGED" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            gh issue comment "$ISSUE_NUMBER" --body "✅ Already applied by the merged radar PR for this issue. No further action."
+          elif [ "$state" = "CLOSED" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            gh issue comment "$ISSUE_NUMBER" --body "🚫 The radar PR for this issue was closed without merging. Open a new issue to propose again."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.skip != 'true'
+      - uses: oven-sh/setup-bun@v2
+        if: steps.guard.outputs.skip != 'true'
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+        if: steps.guard.outputs.skip != 'true'
+
+      - id: apply
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          EVENT_PATH: ${{ github.event_path }}
+        run: bun .github/scripts/apply.ts "$EVENT_PATH"
+
+      - if: steps.apply.outputs.outcome == 'error'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_FILE: ${{ runner.temp }}/radar-apply/comment.md
+        run: gh issue comment "$ISSUE_NUMBER" --body-file "$COMMENT_FILE"
+
+      - if: steps.apply.outputs.outcome == 'noop'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_FILE: ${{ runner.temp }}/radar-apply/comment.md
+        run: gh issue comment "$ISSUE_NUMBER" --body-file "$COMMENT_FILE"
+
+      # GITHUB_TOKEN-created PRs do not trigger ci.yml, so validate here, before push.
+      - if: steps.apply.outputs.outcome == 'changed'
+        run: |
+          bun run test
+          bun run build
+
+      - id: pr
+        if: steps.apply.outputs.outcome == 'changed'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH_NAME: ${{ steps.apply.outputs.branch }}
+          PR_TITLE: ${{ steps.apply.outputs.title }}
+          PR_BODY_FILE: ${{ runner.temp }}/radar-apply/pr-body.md
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH_NAME"
+          git add src/data/entries/
+          git commit -m "$PR_TITLE"
+          git push --force-with-lease origin "$BRANCH_NAME"
+          if gh pr view "$BRANCH_NAME" >/dev/null 2>&1; then
+            gh pr edit "$BRANCH_NAME" --title "$PR_TITLE" --body-file "$PR_BODY_FILE"
+          else
+            gh pr create --base main --head "$BRANCH_NAME" --title "$PR_TITLE" --body-file "$PR_BODY_FILE"
+          fi
+          echo "pr_url=$(gh pr view "$BRANCH_NAME" --json url --jq .url)" >> "$GITHUB_OUTPUT"
+
+      - if: steps.apply.outputs.outcome == 'changed' && steps.pr.outputs.pr_url != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "🤖 Radar PR: $PR_URL — edit this issue and re-run to update it; merge the PR to publish."
+
+      - if: failure() && steps.guard.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "🚫 Radar automation failed. Log: $RUN_URL"

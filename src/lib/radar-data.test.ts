@@ -46,6 +46,14 @@ describe("validateRadar", () => {
     expect(validateRadar(config).join()).toContain("non-http(s)")
   })
 
+  it("rejects invalid issue numbers", () => {
+    const config = withEntry()
+    config.entries[0]!.issue = 0
+    expect(validateRadar(config).join()).toContain("invalid issue number")
+    config.entries[0]!.issue = 42
+    expect(validateRadar(config)).toEqual([])
+  })
+
   it("rejects a corner used twice", () => {
     const config = clone()
     config.quadrants[1]!.corner = config.quadrants[0]!.corner

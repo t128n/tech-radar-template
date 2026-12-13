@@ -62,6 +62,8 @@ An entry has these fields:
 - `note`: up to 220 characters
 - `change`: `"up"`, `"down"` or `"new"`; picks the blip shape
 - `since`: first edition the entry appeared in
+- `issue`: GitHub issue that last added/moved/updated it (set by automation);
+  clicking the entry opens that issue instead of the detail dialog
 
 `validateRadar` rejects a radar unless it has:
 
@@ -74,6 +76,40 @@ An entry has these fields:
 
 The page calls `validateRadar` while building, so a broken entry fails the
 build instead of shipping.
+
+## Propose a change (GitOps)
+
+Radar state lives in `src/data/` on `main`. Change it by proposal, not by
+direct edit — this gives every add/move/update/remove a papertrail
+(issue rationale → PR diff → merge):
+
+1. One-time setup in your repo settings: create labels `radar` and
+   `radar-approved` (labels don't travel from a template). If you renamed
+   quadrant ids, update the Quadrant dropdown options in
+   `.github/ISSUE_TEMPLATE/radar.yml` to match.
+2. Open a "Radar change" issue (title prefilled `radar: ` — complete it):
+   URL, action (add/move/update/remove), name, quadrant/ring as applicable,
+   note, and rationale.
+3. A maintainer adds the `radar-approved` label.
+   `.github/workflows/radar-pr.yml` reconciles the issue into a PR on branch
+   `radar/<issue>` — pure logic in `src/lib/radar-intent.ts`, I/O in
+   `.github/scripts/apply.ts`. Quadrant entry files are discovered from
+   `src/data/entries/`, so renamed/added quadrants need no workflow edits.
+   Invalid requests get an error comment on the issue, no PR.
+4. The workflow runs `bun run test` + `bun run build` before pushing (PRs
+   made with `GITHUB_TOKEN` don't trigger `ci.yml`, so validation happens
+   in-job). Review and merge the PR; merging closes the issue and the deploy
+   workflow publishes.
+5. Editing the issue afterwards regenerates the PR from `main`. Once merged
+   or closed, re-runs are no-ops.
+
+`add` sets `change: "new"` and `since` to the current edition in `meta.ts`;
+`move` derives `change: "up"/"down"` from ring order (preserving `"new"`
+within the same edition). Every applied change stamps `issue` with the
+proposing issue number — on the published page, clicking such an entry opens
+that issue (the papertrail); entries without one open the detail dialog as
+before. Issue links are derived from the GitHub Pages site URL, so they work
+when deployed via the included workflow.
 
 ## Numbering and placement
 
@@ -96,6 +132,8 @@ in the environment (see `astro.config.mjs`).
 - `src/lib/numbering.ts` — sequential ids in reading order
 - `src/lib/layout.ts` — ring and quadrant geometry, deterministic dot placement
 - `src/lib/radar-data.ts` — types, slug, validation
+- `src/lib/radar-intent.ts` — issue → typed intent → entry-file edits (pure core)
+- `.github/scripts/apply.ts` — reconciler shell: issue event JSON → PR branch content
 - `src/components/RadarPage.astro` — the full page: shell, styles, print sheet
 - `src/components/Radar.astro` — the numbered blips
 - `src/components/Directory.astro` — one quadrant's flanking directory

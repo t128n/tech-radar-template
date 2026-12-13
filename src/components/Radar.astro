@@ -68,6 +68,15 @@ const changeLabel = (change: string | undefined): string =>
         ? ", new"
         : ""
 
+// On GitHub Pages the site host is <owner>.github.io and base is /<repo>/,
+// which together give the repo URL issue links point at. Elsewhere: no link.
+const siteHost = Astro.site?.hostname ?? ""
+const repoSlug = import.meta.env.BASE_URL.replaceAll("/", "")
+const issueBase =
+  siteHost.endsWith(".github.io") && repoSlug
+    ? `https://github.com/${siteHost.slice(0, -".github.io".length)}/${repoSlug}/issues`
+    : null
+
 const payload = numbered.map(({ id, entry, ring, quadrant }) => ({
   id,
   key: slug(entry.name),
@@ -80,6 +89,8 @@ const payload = numbered.map(({ id, entry, ring, quadrant }) => ({
   note: entry.note ?? null,
   since: entry.since ?? null,
   change: entry.change ?? null,
+  issue: entry.issue ?? null,
+  issueUrl: entry.issue !== undefined && issueBase ? `${issueBase}/${entry.issue}` : null,
 }))
 
 const data = JSON.stringify({ edition: radar.edition, entries: payload }).replace(
@@ -132,11 +143,13 @@ const data = JSON.stringify({ edition: radar.edition, entries: payload }).replac
       const change = entry.change
       const labelRight = !(dot.x > CENTRE)
       const labelX = dot.x + (labelRight ? DOT + 9 : -DOT - 9)
+      const issueUrl = entry.issue !== undefined && issueBase ? `${issueBase}/${entry.issue}` : null
       return (
         <a
           class="mark"
-          href={entry.url ?? `#${key}`}
+          href={issueUrl ?? entry.url ?? `#${key}`}
           data-mark-key={key}
+          data-issue-url={issueUrl}
           data-mark-id={id}
           data-ring={ring.id}
           data-quadrant={quadrant.id}
