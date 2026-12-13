@@ -1,7 +1,7 @@
 {
   "extends": "astro/tsconfigs/strict",
   "include": [".astro/types.d.ts", "**/*.ts", "**/*.astro"],
-  "exclude": ["dist", "vitest.config.ts"],
+  "exclude": ["dist", "vitest.config.ts", ".github"],
   "compilerOptions": {
     "strictNullChecks": true,
     "noUncheckedIndexedAccess": true,

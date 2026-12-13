@@ -1,0 +1,53 @@
+name: Radar change
+description: "Add, move, update or remove a radar entry. Title is prefilled 'radar: ' — complete it (e.g. 'radar: move Blood to Trial'). A maintainer adds radar-approved to generate the PR."
+title: "radar: "
+labels: ["radar"]
+body:
+  - type: input
+    id: url
+    attributes:
+      label: URL
+      description: "http(s) only. For add: the entry's URL. For update: the new URL. Leave empty for move/remove."
+  - type: dropdown
+    id: action
+    attributes:
+      label: Action
+      description: "add = new entry · move = ring change (up/down derived) · update = URL/note · remove = delete entry"
+      options: ["add", "move", "remove", "update"]
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      description: "Exact entry name. For move/remove/update an existing name (matched by slug)."
+    validations:
+      required: true
+  - type: dropdown
+    id: quadrant
+    attributes:
+      label: Quadrant
+      description: "Required for add only."
+      options: ["languages", "frameworks", "infrastructure", "tooling", "n/a"]
+    validations:
+      required: true
+  - type: dropdown
+    id: ring
+    attributes:
+      label: Ring
+      description: "add: initial ring · move: target ring · remove/update: n/a"
+      options: ["adopt", "trial", "assess", "hold", "n/a (remove/update)"]
+    validations:
+      required: true
+  - type: textarea
+    id: note
+    attributes:
+      label: Note
+      description: "Max 220 characters. Shown on the radar."
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Rationale
+      description: "Why this change? Copied into the PR — this is the decision record."
+    validations:
+      required: true

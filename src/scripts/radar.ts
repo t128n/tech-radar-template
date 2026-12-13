@@ -10,6 +10,8 @@ interface EntryPayload {
   note: string | null
   since: string | null
   change: "up" | "down" | "new" | null
+  issue: number | null
+  issueUrl: string | null
 }
 
 interface Payload {
@@ -45,6 +47,8 @@ export function initRadar(): void {
   const detailNote = document.querySelector<HTMLElement>("[data-entry-note]")
   const detailLink = document.querySelector<HTMLAnchorElement>("[data-entry-link]")
   const detailLinkRow = document.querySelector<HTMLElement>("[data-entry-link-row]")
+  const detailIssue = document.querySelector<HTMLAnchorElement>("[data-entry-issue]")
+  const detailIssueRow = document.querySelector<HTMLElement>("[data-entry-issue-row]")
   const detailClose = document.querySelector<HTMLElement>("[data-entry-close]")
 
   const searchDialog = document.querySelector<HTMLDialogElement>("#search-dialog")
@@ -104,6 +108,16 @@ export function initRadar(): void {
       detailNote.textContent = text(entry.note)
       detailNote.hidden = !entry.note
     }
+    if (detailIssue && detailIssueRow) {
+      if (entry.issueUrl && entry.issue) {
+        detailIssue.href = entry.issueUrl
+        detailIssue.textContent = `#${entry.issue} — latest radar change`
+        detailIssueRow.hidden = false
+      } else {
+        detailIssue.removeAttribute("href")
+        detailIssueRow.hidden = true
+      }
+    }
     if (detailLink && detailLinkRow) {
       if (entry.url) {
         detailLink.href = entry.url
@@ -124,6 +138,13 @@ export function initRadar(): void {
 
   const closeDetail = (): void => {
     if (detail?.open) detail.close()
+  }
+
+  /** Click on an item: go to the issue that put it there; modal only when none recorded. */
+  const openEntry = (key: string): void => {
+    const entry = entries.get(key)
+    if (entry?.issueUrl) window.open(entry.issueUrl, "_blank", "noopener,noreferrer")
+    else openDetail(key)
   }
 
   const results: EntryPayload[] = []
@@ -151,7 +172,7 @@ export function initRadar(): void {
     const entry = results[activeIndex] ?? results[0]
     if (!entry) return
     closeSearch()
-    openDetail(entry.key)
+    openEntry(entry.key)
   }
 
   const renderResults = (): void => {
@@ -223,7 +244,7 @@ export function initRadar(): void {
     const key = mark.dataset.markKey ?? ""
     mark.addEventListener("click", (event) => {
       event.preventDefault()
-      openDetail(key)
+      openEntry(key)
     })
     mark.addEventListener("mouseenter", () => highlight(key))
     mark.addEventListener("mouseleave", clearHighlight)
@@ -233,7 +254,7 @@ export function initRadar(): void {
 
   for (const item of items) {
     const key = item.dataset.entryKey ?? ""
-    item.addEventListener("click", () => openDetail(key))
+    item.addEventListener("click", () => openEntry(key))
     item.addEventListener("mouseenter", () => highlight(key))
     item.addEventListener("mouseleave", clearHighlight)
     item.addEventListener("focus", () => highlight(key))
@@ -274,7 +295,7 @@ export function initRadar(): void {
     const key = option?.dataset.resultKey
     if (!key) return
     closeSearch()
-    openDetail(key)
+    openEntry(key)
   })
   searchDialog?.addEventListener("click", (event) => {
     if (event.target === searchDialog) closeSearch()
