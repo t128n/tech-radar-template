@@ -1,0 +1,51 @@
+---
+import type { NumberedEntry } from "#/lib/numbering"
+import type { Quadrant, Ring } from "#/lib/radar-data"
+import { slug } from "#/lib/radar-data"
+
+interface Props {
+  quadrant: Quadrant
+  rings: Ring[]
+  entries: NumberedEntry[]
+}
+
+const { quadrant, rings, entries } = Astro.props
+
+const byRing = (ringId: string) =>
+  entries.filter((item) => item.ring.id === ringId).sort((a, b) => a.id - b.id)
+
+const columns = [rings.slice(0, 2), rings.slice(2)]
+---
+
+<section class="dir" data-dir-quadrant={quadrant.id} aria-labelledby={`dir-${quadrant.id}`}>
+  <h2 class="dir__title" id={`dir-${quadrant.id}`}>{quadrant.label}</h2>
+  <div class="dir__rings">
+    {columns.map((column) => {
+      const visible = column.filter((ring) => byRing(ring.id).length > 0)
+      return (
+        <div class="dir__col">
+          {visible.map((ring) => (
+            <section class="dir__ring" data-ring={ring.id}>
+              <h3 class="dir__ring-title">{ring.label}</h3>
+              <ul class="dir__list">
+                {byRing(ring.id).map((item) => (
+                  <li>
+                    <button
+                      class="dir__item"
+                      type="button"
+                      data-entry-key={slug(item.entry.name)}
+                      data-entry-id={item.id}
+                    >
+                      <span class="dir__id">{item.id}.</span>
+                      <span class="dir__name">{item.entry.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )
+    })}
+  </div>
+</section>

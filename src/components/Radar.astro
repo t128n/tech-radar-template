@@ -1,0 +1,181 @@
+---
+import type { NumberedEntry } from "#/lib/numbering"
+import type { RadarConfig } from "#/lib/radar-data"
+import { slug } from "#/lib/radar-data"
+import { placeDots, RING_EDGES, type Corner, type DotSeed } from "#/lib/layout"
+
+interface Props {
+  radar: RadarConfig
+  numbered: NumberedEntry[]
+}
+
+const { radar, numbered } = Astro.props
+
+const SIZE = 720
+const CENTRE = SIZE / 2
+const RADIUS = 310
+const DOT = 8.5
+const OUTER = RING_EDGES[RING_EDGES.length - 1]! * RADIUS
+
+const TRIANGLE = "M 0 -11.6 L 10.2 7.1 L -10.2 7.1 Z"
+const TRIANGLE_DOWN = "M 0 11.6 L 10.2 -7.1 L -10.2 -7.1 Z"
+const DIAMOND = "M 0 -11.6 L 11.6 0 L 0 11.6 L -11.6 0 Z"
+
+const ringIndex = new Map(radar.rings.map((ring, index) => [ring.id, index]))
+
+const seeds: DotSeed[] = numbered.map(({ entry, ring, quadrant }) => ({
+  key: slug(entry.name),
+  name: entry.name,
+  ringIndex: ringIndex.get(ring.id) ?? 0,
+  corner: quadrant.corner as Corner,
+}))
+
+const bandEdge = (ring: number) => (RING_EDGES[ring] ?? RING_EDGES[0]) * RADIUS
+const bandStart = (ring: number) => (ring === 0 ? 0 : bandEdge(ring - 1))
+const ringMid = (ring: number) => CENTRE - (bandStart(ring) + bandEdge(ring)) / 2
+
+// Watermark boxes are reserved so blips never sit on the ring names.
+const RING_NAME_SIZE = 28
+function ringLabelBoxes() {
+  return radar.rings.map((ring, index) => {
+    const width = Math.max(70, ring.label.length * RING_NAME_SIZE * 0.7 + 12)
+    const mid = ringMid(index)
+    return {
+      x: CENTRE - width / 2,
+      y: mid - 18,
+      width,
+      height: 36,
+    }
+  })
+}
+
+const dots = placeDots(seeds, {
+  size: SIZE,
+  radius: RADIUS,
+  dotRadius: DOT,
+  gap: 9,
+  arcPadding: 11,
+  reserved: ringLabelBoxes(),
+})
+const dotByKey = new Map(dots.map((dot) => [dot.key, dot]))
+
+const changeLabel = (change: string | undefined): string =>
+  change === "up"
+    ? ", moved in"
+    : change === "down"
+      ? ", moved out"
+      : change === "new"
+        ? ", new"
+        : ""
+
+const payload = numbered.map(({ id, entry, ring, quadrant }) => ({
+  id,
+  key: slug(entry.name),
+  name: entry.name,
+  quadrant: quadrant.label,
+  quadrantId: quadrant.id,
+  ring: ring.label,
+  ringId: ring.id,
+  url: entry.url ?? null,
+  note: entry.note ?? null,
+  since: entry.since ?? null,
+  change: entry.change ?? null,
+}))
+
+const data = JSON.stringify({ edition: radar.edition, entries: payload }).replace(
+  /</g,
+  "\\u003c",
+)
+---
+
+<svg
+  class="radar"
+  viewBox={`0 0 ${SIZE} ${SIZE}`}
+  preserveAspectRatio="xMidYMid meet"
+  role="group"
+  aria-label={`${radar.title} ${radar.edition}: ${numbered.length} numbered entries in ${radar.quadrants.length} quadrants and ${radar.rings.length} rings`}
+>
+  <g class="radar__grid" aria-hidden="true">
+    {radar.rings.map((ring, index) => (
+      <circle
+        class="radar__band"
+        data-ring={ring.id}
+        cx={CENTRE}
+        cy={CENTRE}
+        r={bandEdge(index)}
+      />
+    ))}
+    <line class="radar__axis" x1={CENTRE} y1={CENTRE - OUTER} x2={CENTRE} y2={CENTRE + OUTER} />
+    <line class="radar__axis" x1={CENTRE - OUTER} y1={CENTRE} x2={CENTRE + OUTER} y2={CENTRE} />
+  </g>
+
+  <g class="radar__ring-labels" aria-hidden="true">
+    {radar.rings.map((ring, index) => (
+      <text
+        class="radar__ring-name"
+        data-ring={ring.id}
+        x={CENTRE}
+        y={ringMid(index)}
+        dominant-baseline="middle"
+        text-anchor="middle"
+      >
+        {ring.label.toUpperCase()}
+      </text>
+    ))}
+  </g>
+
+  <g class="radar__marks">
+    {numbered.map(({ id, entry, ring, quadrant }) => {
+      const key = slug(entry.name)
+      const dot = dotByKey.get(key)
+      if (!dot) return null
+      const change = entry.change
+      const labelRight = !(dot.x > CENTRE)
+      const labelX = dot.x + (labelRight ? DOT + 9 : -DOT - 9)
+      return (
+        <a
+          class="mark"
+          href={entry.url ?? `#${key}`}
+          data-mark-key={key}
+          data-mark-id={id}
+          data-ring={ring.id}
+          data-quadrant={quadrant.id}
+          data-change={change}
+          aria-label={`${id}. ${entry.name}: ${ring.label}, ${quadrant.label}${changeLabel(change)}`}
+        >
+          <circle class="mark__hit" cx={dot.x} cy={dot.y} r={16} />
+          <g transform={`translate(${dot.x} ${dot.y})`}>
+            {change === "up" ? (
+              <path class="mark__shape" d={TRIANGLE} />
+            ) : change === "down" ? (
+              <path class="mark__shape" d={TRIANGLE_DOWN} />
+            ) : change === "new" ? (
+              <path class="mark__shape" d={DIAMOND} />
+            ) : (
+              <circle class="mark__shape" r={DOT} />
+            )}
+          </g>
+          <text
+            class="mark__id"
+            x={dot.x}
+            y={dot.y}
+            text-anchor="middle"
+            dominant-baseline="central"
+          >
+            {id}
+          </text>
+          <text
+            class="mark__name"
+            x={labelX}
+            y={dot.y + 4.5}
+            text-anchor={labelRight ? "start" : "end"}
+          >
+            {entry.name}
+          </text>
+        </a>
+      )
+    })}
+  </g>
+</svg>
+
+<script type="application/json" id="radar-data" set:html={data} />

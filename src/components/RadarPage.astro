@@ -1,0 +1,962 @@
+---
+import Directory from "#/components/Directory.astro"
+import Radar from "#/components/Radar.astro"
+import { numberEntries } from "#/lib/numbering"
+import { validateRadar, type RadarConfig } from "#/lib/radar-data"
+
+interface Props {
+  radar: RadarConfig
+}
+
+const { radar } = Astro.props
+
+// A broken entry should stop the build, not ship a half-empty radar.
+const problems = validateRadar(radar)
+if (problems.length > 0) {
+  throw new Error(`Radar data is invalid:\n- ${problems.join("\n- ")}`)
+}
+
+const numbered = numberEntries(radar.entries, radar.quadrants, radar.rings)
+const entriesFor = (quadrantId: string) =>
+  numbered.filter((item) => item.quadrant.id === quadrantId)
+
+const byCorner = new Map(radar.quadrants.map((quadrant) => [quadrant.corner, quadrant]))
+const tl = byCorner.get("tl")!
+const tr = byCorner.get("tr")!
+const bl = byCorner.get("bl")!
+const br = byCorner.get("br")!
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{radar.title} · {radar.edition}</title>
+    <meta name="description" content={radar.intro ?? `${radar.title} ${radar.edition}`} />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/favicon.svg`} type="image/svg+xml" />
+    <style is:global>
+      :root {
+        --paper: #ffffff;
+        --ink: #111111;
+        --ink-muted: #6b7280;
+        --line: #e5e7eb;
+        --hover: #f3f4f6;
+        --focus: #111111;
+        --numeral-stroke: #111111;
+        --sans: Arial, Helvetica, "Helvetica Neue", sans-serif;
+
+        --ring-adopt: #5ba300;
+        --ring-trial: #009eb0;
+        --ring-assess: #c7ba00;
+        --ring-hold: #e09b96;
+        --ring-adopt-ink: #3f6d00;
+        --ring-trial-ink: #006b77;
+        --ring-assess-ink: #6f6500;
+        --ring-hold-ink: #993a35;
+        --ring: var(--ink-muted);
+        --ring-ink: var(--ink-muted);
+
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #101010;
+          --ink: #f2f2f2;
+          --ink-muted: #a3a3a3;
+          --line: #2f2f2f;
+          --hover: #1d1d1d;
+          --focus: #f2f2f2;
+          --numeral-stroke: #0b0b0b;
+
+          --ring-adopt: #8ccf4d;
+          --ring-trial: #33c2d3;
+          --ring-assess: #e3d84a;
+          --ring-hold: #f0aaa4;
+          --ring-adopt-ink: #a5db73;
+          --ring-trial-ink: #6ed4e0;
+          --ring-assess-ink: #eee78a;
+          --ring-hold-ink: #f3b8b2;
+
+          color-scheme: dark;
+        }
+      }
+
+      [data-ring="adopt"] {
+        --ring: var(--ring-adopt);
+        --ring-ink: var(--ring-adopt-ink);
+      }
+
+      [data-ring="trial"] {
+        --ring: var(--ring-trial);
+        --ring-ink: var(--ring-trial-ink);
+      }
+
+      [data-ring="assess"] {
+        --ring: var(--ring-assess);
+        --ring-ink: var(--ring-assess-ink);
+      }
+
+      [data-ring="hold"] {
+        --ring: var(--ring-hold);
+        --ring-ink: var(--ring-hold-ink);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 400 14px/1.45 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button {
+        border: 0;
+        padding: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+      }
+
+      a {
+        color: inherit;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      /* --- Paper layout: title and directories flank the diagram --- */
+
+      .page {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        gap: 24px 40px;
+        height: 100dvh;
+        padding: 28px 32px;
+        overflow: hidden;
+      }
+
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: clamp(20px, 3.4vh, 38px);
+        min-height: 0;
+        overflow-y: auto;
+        scrollbar-width: thin;
+      }
+
+      .col > * {
+        flex-shrink: 0;
+      }
+
+      .title-block {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .title-block h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: -0.01em;
+      }
+
+      .edition {
+        margin: 0;
+        color: var(--ink-muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .key {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 10px;
+        margin: 10px 0 0;
+        color: var(--ink-muted);
+        font-size: 10.5px;
+        line-height: 1.6;
+      }
+
+      .key__item {
+        white-space: nowrap;
+      }
+
+      .radar-wrap {
+        --radar-size: min(calc(100dvh - 56px), calc(100vw - 524px));
+        align-self: center;
+        justify-self: center;
+        width: var(--radar-size);
+        height: var(--radar-size);
+        max-width: 100%;
+        min-width: 0;
+      }
+
+      .radar {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+
+      /* --- Directories --- */
+
+      .dir {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      .dir[data-dir-quadrant="infrastructure"],
+      .dir[data-dir-quadrant="tooling"] {
+        margin-top: auto;
+      }
+
+      .dir__title {
+        margin: 0 0 5px;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+
+      .dir__rings {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0 10px;
+        min-height: 0;
+      }
+
+      .dir__col {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .dir__ring-title {
+        margin: 0 0 1px;
+        color: var(--ring-ink);
+        font-size: 10.5px;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      .dir__list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .dir__item {
+        display: grid;
+        grid-template-columns: 3ch 1fr;
+        gap: 1px;
+        width: 100%;
+        padding: 0 4px;
+        margin: 0 -4px;
+        border-radius: 2px;
+        color: var(--ink);
+        font-size: 11px;
+        line-height: 1.25;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .dir__id {
+        color: var(--ink-muted);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+
+      .dir__name {
+        overflow-wrap: anywhere;
+      }
+
+      .dir__item:hover .dir__name,
+      .dir__item:focus-visible .dir__name,
+      .dir__item.is-active .dir__name,
+      .dir__item.is-current .dir__name {
+        text-decoration: underline;
+        text-underline-offset: 0.15em;
+      }
+
+      .dir__item:hover,
+      .dir__item:focus-visible,
+      .dir__item.is-active,
+      .dir__item.is-current {
+        background: var(--ring-ink);
+        color: var(--paper);
+      }
+
+      .dir__item:hover .dir__id,
+      .dir__item:focus-visible .dir__id,
+      .dir__item.is-active .dir__id,
+      .dir__item.is-current .dir__id {
+        color: color-mix(in srgb, var(--paper) 72%, transparent);
+      }
+
+      .dir__item:focus-visible {
+        outline: 1.5px solid var(--focus);
+        outline-offset: 1px;
+      }
+
+      .print-note {
+        display: none;
+      }
+
+      /* --- The diagram --- */
+
+      .radar__band {
+        fill: none;
+        stroke: var(--line);
+        stroke-width: 1;
+        vector-effect: non-scaling-stroke;
+      }
+
+      .radar__axis {
+        stroke: var(--line);
+        stroke-width: 1;
+        vector-effect: non-scaling-stroke;
+      }
+
+      .radar__ring-name {
+        fill: var(--ring);
+        opacity: 0.32;
+        font: 700 28px/1 var(--sans);
+        letter-spacing: 0.03em;
+        pointer-events: none;
+        user-select: none;
+      }
+
+      .mark {
+        cursor: pointer;
+        outline: none;
+      }
+
+      .mark__hit {
+        fill: transparent;
+      }
+
+      .mark__shape {
+        fill: var(--ring);
+        stroke: color-mix(in srgb, var(--ring) 40%, var(--ink));
+        stroke-width: 1.1;
+        stroke-linejoin: round;
+        paint-order: stroke;
+        transition: stroke-width 120ms ease;
+      }
+
+      .mark__id {
+        fill: #ffffff;
+        stroke: var(--numeral-stroke);
+        stroke-width: 1.1px;
+        stroke-linejoin: round;
+        paint-order: stroke;
+        font: 700 9.5px/1 var(--sans);
+        pointer-events: none;
+        user-select: none;
+      }
+
+      .mark__name {
+        fill: var(--ink);
+        stroke: var(--paper);
+        stroke-width: 3px;
+        stroke-linejoin: round;
+        paint-order: stroke;
+        font: 600 11px/1 var(--sans);
+        opacity: 0;
+        pointer-events: none;
+        user-select: none;
+      }
+
+      .mark:hover .mark__name,
+      .mark:focus-visible .mark__name {
+        opacity: 1;
+      }
+
+      .mark:hover .mark__shape,
+      .mark:focus-visible .mark__shape,
+      .mark.is-highlighted .mark__shape {
+        stroke: var(--ink);
+        stroke-width: 1.6;
+      }
+
+      .mark.is-current .mark__shape {
+        stroke: var(--ink);
+        stroke-width: 1.6;
+      }
+
+      .radar.is-highlighting .mark:not(.is-highlighted) {
+        opacity: 0.18;
+      }
+
+      /* --- Transient overlays --- */
+
+      dialog {
+        max-height: 82dvh;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 0;
+        background: var(--paper);
+        color: var(--ink);
+        box-shadow: none;
+        font: inherit;
+      }
+
+      dialog::backdrop {
+        background: rgb(0 0 0 / 0.32);
+      }
+
+      .detail {
+        width: min(460px, calc(100vw - 32px));
+        margin: auto;
+      }
+
+      .detail__inner {
+        padding: 18px 22px 22px;
+      }
+
+      .detail__bar {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 8px;
+      }
+
+      .detail__meta {
+        margin: 0;
+        color: var(--ink-muted);
+        font-size: 10.5px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+
+      .detail__close {
+        color: var(--ink-muted);
+        font-size: 11px;
+        text-decoration: underline;
+        text-underline-offset: 0.16em;
+        cursor: pointer;
+      }
+
+      .detail h2 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        line-height: 1.2;
+      }
+
+      .detail__change {
+        margin: 0 0 10px;
+        color: var(--ink-muted);
+        font-size: 10.5px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+
+      .detail__note {
+        margin: 0 0 14px;
+        font-size: 14px;
+        line-height: 1.55;
+      }
+
+      .detail__link-row {
+        margin: 0;
+      }
+
+      .detail__link {
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 0.16em;
+      }
+
+      .search {
+        width: min(560px, calc(100vw - 24px));
+        margin: 10vh auto auto;
+        overflow: hidden;
+      }
+
+      .search__input {
+        width: 100%;
+        padding: 16px 18px;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        background: transparent;
+        color: var(--ink);
+        font: 400 16px/1.3 var(--sans);
+        outline: none;
+      }
+
+      .search__input:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: -2px;
+      }
+
+      .search__input::placeholder {
+        color: var(--ink-muted);
+      }
+
+      .search__input::-webkit-search-cancel-button {
+        -webkit-appearance: none;
+        appearance: none;
+      }
+
+      .search__hint {
+        margin: 0;
+        padding: 8px 18px 6px;
+        color: var(--ink-muted);
+        font-size: 10px;
+      }
+
+      .search__results {
+        max-height: 52vh;
+        margin: 0;
+        padding: 4px 0 8px;
+        overflow: auto;
+        list-style: none;
+      }
+
+      .search__result {
+        display: grid;
+        grid-template-columns: 3ch 1fr;
+        gap: 1px 8px;
+        padding: 7px 18px;
+        cursor: pointer;
+      }
+
+      .search__result:hover,
+      .search__result.is-active {
+        background: var(--hover);
+      }
+
+      .search__result-id {
+        color: var(--ink-muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+
+      .search__result-name {
+        font-size: 13px;
+      }
+
+      .search__result-meta {
+        grid-column: 2;
+        color: var(--ink-muted);
+        font-size: 10.5px;
+      }
+
+      .search__empty {
+        padding: 14px 18px 18px;
+        color: var(--ink-muted);
+        font-size: 13px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+
+      @media (max-width: 980px) {
+        .page {
+          display: flex;
+          flex-direction: column;
+          gap: 26px;
+          height: auto;
+          min-height: 100dvh;
+          padding: 20px 18px 48px;
+          overflow: visible;
+        }
+
+        .col {
+          display: contents;
+        }
+
+        .title-block {
+          order: 1;
+        }
+
+        .radar-wrap {
+          order: 2;
+          width: min(100%, 560px);
+          height: auto;
+          aspect-ratio: 1;
+          margin: 2px auto;
+        }
+
+        .dir[data-dir-quadrant="languages"] {
+          order: 3;
+        }
+
+        .dir[data-dir-quadrant="frameworks"] {
+          order: 4;
+        }
+
+        .dir[data-dir-quadrant="infrastructure"] {
+          order: 5;
+        }
+
+        .dir[data-dir-quadrant="tooling"] {
+          order: 6;
+        }
+
+        .dir {
+          margin-top: 0;
+        }
+
+        .dir__item {
+          padding: 2px 0;
+          font-size: 12px;
+        }
+
+        .detail,
+        .search {
+          width: calc(100vw - 28px);
+        }
+
+        .search {
+          margin-top: 8vh;
+        }
+      }
+
+      @media (max-width: 700px) {
+        .mark__name {
+          display: none;
+        }
+      }
+
+      @page {
+        size: A4 landscape;
+        margin: 12mm;
+      }
+
+      @media print {
+        :root {
+          --paper: #ffffff !important;
+          --ink: #111111 !important;
+          --ink-muted: #6b7280 !important;
+          --line: #e5e7eb !important;
+          --hover: transparent !important;
+          --focus: #111111 !important;
+          --numeral-stroke: #111111 !important;
+          --ring-adopt: #5ba300 !important;
+          --ring-trial: #009eb0 !important;
+          --ring-assess: #c7ba00 !important;
+          --ring-hold: #e09b96 !important;
+          --ring-adopt-ink: #3f6d00 !important;
+          --ring-trial-ink: #006b77 !important;
+          --ring-assess-ink: #6f6500 !important;
+          --ring-hold-ink: #993a35 !important;
+          color-scheme: light !important;
+        }
+
+        html,
+        body {
+          height: auto;
+          background: #ffffff !important;
+          color: #111111 !important;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+
+        .page {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+          grid-template-rows: minmax(0, 1fr) auto;
+          gap: 6mm 8mm;
+          width: 273mm;
+          height: 182mm;
+          min-height: 0;
+          padding: 0;
+          margin: 0 auto;
+          overflow: hidden;
+        }
+
+        .col {
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          gap: 6mm;
+        }
+
+        .title-block,
+        .radar-wrap,
+        .dir {
+          order: 0;
+        }
+
+        .title-block {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        .title-block h1 {
+          font-size: 16pt;
+        }
+
+        .edition {
+          font-size: 8pt;
+        }
+
+        .key {
+          font-size: 7.5pt;
+        }
+
+        .radar-wrap {
+          width: 116mm;
+          height: 116mm;
+          align-self: start;
+        }
+
+        .dir {
+          break-inside: avoid;
+          page-break-inside: avoid;
+          margin-top: 0 !important;
+        }
+
+        .dir__title {
+          font-size: 8pt;
+        }
+
+        .dir__ring {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        .dir__ring-title {
+          font-size: 7.5pt;
+        }
+
+        .dir__item {
+          break-inside: avoid;
+          page-break-inside: avoid;
+          padding: 0.3mm 0;
+          font-size: 8pt;
+          line-height: 1.3;
+        }
+
+        .dir__name {
+          text-decoration: none !important;
+        }
+
+        .mark__name,
+        .mark__label {
+          display: none !important;
+        }
+
+        dialog {
+          display: none !important;
+        }
+
+        .radar.is-highlighting .mark {
+          opacity: 1 !important;
+        }
+
+        .mark__shape {
+          transition: none;
+        }
+
+        a {
+          color: inherit;
+          text-decoration: none;
+        }
+
+        .print-note {
+          display: grid;
+          grid-column: 1 / -1;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+          gap: 4mm 12mm;
+          align-items: start;
+          margin-top: 1mm;
+          padding-top: 3mm;
+          border-top: 1px solid var(--line);
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        .print-note h2 {
+          margin: 0 0 2mm;
+          font-size: 11pt;
+        }
+
+        .print-note p {
+          margin: 0 0 1.8mm;
+          font-size: 8.5pt;
+          line-height: 1.4;
+        }
+
+        .print-note__meta {
+          color: var(--ink-muted) !important;
+          font-size: 7.5pt !important;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+        }
+
+        .print-rings {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 8pt;
+        }
+
+        .print-rings caption {
+          padding-bottom: 1.5mm;
+          font-size: 8.5pt;
+          font-weight: 700;
+          text-align: left;
+        }
+
+        .print-rings th,
+        .print-rings td {
+          padding: 1.2mm 0;
+          border-top: 1px solid var(--line);
+          text-align: left;
+          vertical-align: top;
+        }
+
+        .print-rings thead th {
+          color: var(--ink-muted);
+          font-size: 7pt;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+        }
+
+        .print-rings tbody th {
+          width: 24%;
+          color: var(--ring-ink);
+        }
+      }
+    </style>
+  </head>
+  <body data-radar-root>
+    <div class="page">
+      <div class="col col--left">
+        <div class="title-block">
+          <h1>{radar.title}</h1>
+          <p class="edition">{radar.edition}</p>
+          {radar.entries.length > 0 ? (
+            <p class="key" aria-label="Blip key">
+              <span class="key__item">▲ moved in</span>
+              <span class="key__item">▼ moved out</span>
+              <span class="key__item">◆ new</span>
+              <span class="key__item">● unchanged</span>
+            </p>
+          ) : null}
+        </div>
+
+        <Directory quadrant={tl} rings={radar.rings} entries={entriesFor(tl.id)} />
+        <Directory quadrant={bl} rings={radar.rings} entries={entriesFor(bl.id)} />
+      </div>
+
+      <div class="radar-wrap">
+        <Radar radar={radar} numbered={numbered} />
+      </div>
+
+      <div class="col col--right">
+        <Directory quadrant={tr} rings={radar.rings} entries={entriesFor(tr.id)} />
+        <Directory quadrant={br} rings={radar.rings} entries={entriesFor(br.id)} />
+      </div>
+
+      <section class="print-note" aria-label="Methodology">
+        <div class="print-note__text">
+          <h2>How to read</h2>
+          <p class="print-note__meta">{radar.edition} · {radar.title}</p>
+          <p>{radar.intro}</p>
+          <p>
+            Every blip carries the same number as its entry in the directories.
+            ▲ moved in · ▼ moved out · ◆ new · ● unchanged.
+          </p>
+        </div>
+        <table class="print-rings">
+          <caption>Rings</caption>
+          <thead>
+            <tr><th scope="col">Ring</th><th scope="col">Meaning</th></tr>
+          </thead>
+          <tbody>
+            {radar.rings.map((ring) => (
+              <tr>
+                <th scope="row" data-ring={ring.id}>{ring.label}</th>
+                <td>{ring.blurb}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+
+    <dialog id="entry-dialog" class="detail" aria-labelledby="entry-title">
+      <div class="detail__inner">
+        <div class="detail__bar">
+          <p class="detail__meta" data-entry-meta></p>
+          <button class="detail__close" type="button" data-entry-close>Close</button>
+        </div>
+        <h2 id="entry-title" data-entry-title></h2>
+        <p class="detail__change" data-entry-change hidden></p>
+        <p class="detail__note" data-entry-note></p>
+        <p class="detail__link-row" data-entry-link-row>
+          <a class="detail__link" data-entry-link target="_blank" rel="noreferrer noopener"></a>
+        </p>
+      </div>
+    </dialog>
+
+    <dialog id="search-dialog" class="search" aria-label="Search entries">
+      <label class="sr-only" for="search-input">Search entries</label>
+      <input
+        id="search-input"
+        class="search__input"
+        type="search"
+        role="combobox"
+        aria-expanded="false"
+        aria-controls="search-results"
+        aria-autocomplete="list"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Search entries"
+      />
+      <p class="search__hint">Type to filter · ↑↓ to move · Enter to open · Esc to close</p>
+      <ul id="search-results" class="search__results" role="listbox" aria-label="Matching entries"></ul>
+      <p class="sr-only" data-search-status aria-live="polite"></p>
+    </dialog>
+
+    <script>
+      import { initRadar } from "#/scripts/radar"
+
+      initRadar()
+    </script>
+  </body>
+</html>
