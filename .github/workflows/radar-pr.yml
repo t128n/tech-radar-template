@@ -66,7 +66,7 @@ jobs:
           COMMENT_FILE: ${{ runner.temp }}/radar-apply/comment.md
         run: gh issue comment "$ISSUE_NUMBER" --body-file "$COMMENT_FILE"
 
-      # GITHUB_TOKEN-created PRs do not trigger ci.yml, so validate here, before push.
+      # Validate before pushing; there is no separate PR CI workflow.
       - if: steps.apply.outputs.outcome == 'changed'
         run: |
           bun run test
