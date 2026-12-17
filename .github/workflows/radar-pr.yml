@@ -4,7 +4,7 @@ name: Radar issue to PR
 # human merges -> deploy.yml publishes main. Maintainer label gates automation.
 on:
   issues:
-    types: [labeled, edited]
+    types: [labeled]
 
 permissions:
   contents: write
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   reconcile:
-    if: ${{ contains(github.event.issue.labels.*.name, 'radar-approved') }}
+    if: ${{ github.event.label.name == 'radar-approved' }}
     runs-on: ubuntu-latest
     steps:
       - id: guard
@@ -86,7 +86,13 @@ jobs:
           git checkout -B "$BRANCH_NAME"
           git add src/data/entries/
           git commit -m "$PR_TITLE"
-          git push --force-with-lease origin "$BRANCH_NAME"
+          remote=$(git ls-remote --heads origin "refs/heads/$BRANCH_NAME")
+          remote_sha=${remote%%[[:space:]]*}
+          if [ -n "$remote_sha" ]; then
+            git push --force-with-lease="refs/heads/$BRANCH_NAME:$remote_sha" origin "$BRANCH_NAME"
+          else
+            git push origin "$BRANCH_NAME"
+          fi
           if gh pr view "$BRANCH_NAME" >/dev/null 2>&1; then
             gh pr edit "$BRANCH_NAME" --title "$PR_TITLE" --body-file "$PR_BODY_FILE"
           else
@@ -101,7 +107,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           PR_URL: ${{ steps.pr.outputs.pr_url }}
         run: |
-          gh issue comment "$ISSUE_NUMBER" --body "🤖 Radar PR: $PR_URL — edit this issue and re-run to update it; merge the PR to publish."
+          gh issue comment "$ISSUE_NUMBER" --body "🤖 Radar PR: $PR_URL — edit this issue and re-apply the radar-approved label to update it; merge the PR to publish."
 
       - if: failure() && steps.guard.outputs.skip != 'true'
         env:
