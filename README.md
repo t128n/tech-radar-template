@@ -101,10 +101,9 @@ direct edit — this gives every add/move/update/remove a papertrail
    `.github/scripts/apply.ts`. Quadrant entry files are discovered from
    `src/data/entries/`, so renamed/added quadrants need no workflow edits.
    Invalid requests get an error comment on the issue, no PR.
-4. The workflow runs `bun run test` + `bun run build` before pushing (PRs
-   made with `GITHUB_TOKEN` don't trigger `ci.yml`, so validation happens
-   in-job). Review and merge the PR; merging closes the issue and the deploy
-   workflow publishes.
+4. The workflow runs `bun run test` + `bun run build` before pushing.
+   Review and merge the PR; merging closes the issue and the deploy workflow
+   publishes.
 5. Re-applying the `radar-approved` label after editing the issue regenerates
    the PR from `main`. Once merged or closed, re-runs are no-ops.
 
