@@ -105,8 +105,8 @@ direct edit — this gives every add/move/update/remove a papertrail
    made with `GITHUB_TOKEN` don't trigger `ci.yml`, so validation happens
    in-job). Review and merge the PR; merging closes the issue and the deploy
    workflow publishes.
-5. Editing the issue afterwards regenerates the PR from `main`. Once merged
-   or closed, re-runs are no-ops.
+5. Re-applying the `radar-approved` label after editing the issue regenerates
+   the PR from `main`. Once merged or closed, re-runs are no-ops.
 
 `add` sets `change: "new"` and `since` to the current edition in `meta.ts`;
 `move` derives `change: "up"/"down"` from ring order (preserving `"new"`
